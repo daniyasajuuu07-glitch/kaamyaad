@@ -1,0 +1,152 @@
+ <!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KaamYaad</title>
+  <style>
+    :root { --bg:#f4f6f9; --surface:#fff; --soft:#f8fafc; --primary:#2563eb; --text:#0f172a; --muted:#64748b; --border:#e2e8f0; --green:#16a34a; --red:#dc2626; --amber:#d97706; }
+    * { box-sizing:border-box; margin:0; padding:0; font-family:system-ui,sans-serif; }
+    body { background:var(--bg); color:var(--text); padding:16px; }
+    .container { max-width:680px; margin:0 auto 40px; }
+    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; }
+    h1 { font-size:1.4rem; font-weight:800; }
+    .sub { font-size:0.84rem; color:var(--muted); }
+    .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:16px; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px; margin-bottom:16px; box-shadow:0 2px 8px rgba(0,0,0,.04); }
+    .val { font-size:1.2rem; font-weight:800; margin-top:4px; }
+    .pos { color:var(--green); } .neg { color:var(--red); }
+    .form-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    .full { grid-column:1/-1; }
+    label { display:block; font-size:0.8rem; font-weight:600; margin-bottom:4px; }
+    input,select { width:100%; padding:10px; border:1px solid var(--border); border-radius:10px; background:var(--soft); font-size:0.95rem; }
+    .btn { background:var(--primary); color:#fff; border:none; padding:11px 16px; border-radius:10px; font-weight:700; cursor:pointer; width:100%; margin-top:12px; }
+    .btn-sm { padding:6px 10px; border-radius:8px; border:1px solid var(--border); background:var(--soft); font-size:0.8rem; font-weight:600; cursor:pointer; }
+    .tabs { display:flex; gap:6px; margin-bottom:12px; }
+    .tab { flex:1; padding:8px; border:none; border-radius:9px; background:#e2e8f0; font-weight:600; cursor:pointer; }
+    .tab.active { background:var(--primary); color:#fff; }
+    .entry { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:10px; }
+    .row { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+    .badge { display:inline-block; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:999px; margin-top:4px; margin-right:4px; background:#eff6ff; color:var(--primary); }
+    .badge.warn { background:#fef3c7; color:var(--amber); }
+    .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; padding-top:10px; border-top:1px solid var(--border); }
+    .err { color:var(--red); font-size:0.82rem; margin-top:8px; display:none; }
+    .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#0f172a; color:#fff; padding:9px 16px; border-radius:999px; font-size:0.85rem; display:none; }
+    @media(max-width:520px){ .grid3,.form-grid{ grid-template-columns:1fr; } }
+  </style>
+</head><body>
+  <div class="container">
+    <header>
+      <div><h1>KaamYaad</h1><div class="sub">Hisab, Items &amp; Promises</div></div>
+      <button type="button" class="btn-sm" id="clearBtn">Clear All</button>
+    </header>
+    <div class="grid3">
+      <div class="card"><div class="sub">Net Money</div><div class="val" id="netVal">₹0</div><div class="sub" id="ioVal">In: ₹0 | Out: ₹0</div></div>
+      <div class="card"><div class="sub">Pending</div><div class="val" id="pendVal">0</div><div class="sub">Active items</div></div>
+      <div class="card"><div class="sub">Settled</div><div class="val" id="setVal">0</div><div class="sub">Completed</div></div>
+    </div>
+    <div class="card">
+      <form id="f" novalidate>
+        <input type="hidden" id="editId" />
+        <div class="form-grid">
+          <div><label>Person Name *</label><input id="name" placeholder="Name" maxlength="60" /></div>
+          <div><label>Direction</label><select id="dir"><option value="receive">To Receive</option><option value="give">To Give</option></select></div>
+          <div><label>Type</label><select id="type"><option value="Money">Money</option><option value="Item">Item</option><option value="Promise">Promise</option></select></div>
+          <div id="amtBox"><label>Amount (₹) *</label><input type="number" id="amt" min="1" step="any" placeholder="500" /></div>
+          <div class="full"><label id="noteLbl">Note</label><input id="note" placeholder="Details..." maxlength="140" /></div>
+          <div class="full"><label>Due Date</label><input type="date" id="due" /></div>
+        </div>
+        <div class="err" id="err"></div>
+        <button type="submit" class="btn" id="subBtn">Save Entry</button>
+      </form>
+    </div>
+    <div class="tabs">
+      <button type="button" class="tab active" data-f="all">All</button>
+      <button type="button" class="tab" data-f="pending">Pending</button>
+      <button type="button" class="tab" data-f="settled">Settled</button>
+    </div>
+    <input id="q" placeholder="Search..." style="margin-bottom:12px;" />
+    <div id="list"></div>
+  </div>
+  <div class="toast" id="toast"></div><script>
+    (() => {
+      const KEY = "kaamyaad_v1";
+      let data = [], filter = "all", busy = false;
+      const $ = id => document.getElementById(id);
+      const esc = s => { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; };
+      const money = n => "₹" + Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+      const toast = m => { const t = $("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(toast._t); toast._t = setTimeout(() => t.style.display = "none", 2000); };
+      const load = () => { try { const r = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(r) ? r : []; } catch { return []; } };
+      const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {} };
+      const overdue = x => { if (x.settled || !x.due) return false; const now = new Date(); now.setHours(0,0,0,0); return new Date(x.due + "T00:00:00") < now; };
+      const toggleType = () => {
+        const isM = $("type").value === "Money";
+        $("amtBox").style.display = isM ? "block" : "none";
+        if (!isM) $("amt").value = "";
+        $("noteLbl").textContent = isM ? "Note (Optional)" : $("type").value + " Details *";
+      };
+      const render = () => {
+        let rec = 0, giv = 0, p = 0, s = 0;
+        data.forEach(x => { if (x.settled) s++; else { p++; if (x.type === "Money") { x.dir === "receive" ? rec += +x.amt : giv += +x.amt; } } });
+        const net = rec - giv;
+        $("netVal").textContent = (net < 0 ? "-" : "") + money(Math.abs(net));
+        $("netVal").className = "val " + (net > 0 ? "pos" : net < 0 ? "neg" : "");
+        $("ioVal").textContent = `In: ${money(rec)} | Out: ${money(giv)}`;
+        $("pendVal").textContent = p; $("setVal").textContent = s;
+        const q = $("q").value.trim().toLowerCase();
+        const rows = data.filter(x => (filter !== "pending" || !x.settled) && (filter !== "settled" || x.settled) && (!q || `${x.name} ${x.note} ${x.type}`.toLowerCase().includes(q)));
+        $("list").innerHTML = rows.length ? rows.map(x => `
+          <div class="entry" data-id="${x.id}" style="${x.settled ? "opacity:.7" : ""}">
+            <div class="row">
+              <div><strong>${esc(x.name)}</strong><div><span class="badge">${x.dir === "receive" ? "To Receive" : "To Give"}</span><span class="badge">${esc(x.type)}</span>${overdue(x) ? '<span class="badge warn">Overdue</span>' : ""}</div></div>
+              ${x.type === "Money" ? `<strong class="${x.dir === "receive" ? "pos" : "neg"}">${money(x.amt)}</strong>` : ""}
+            </div>
+            ${x.note ? `<div style="margin-top:8px;font-size:.9rem">${esc(x.note)}</div>` : ""}
+            <div class="sub" style="margin-top:4px">${x.due ? "Due: " + esc(x.due) : "No due date"}</div>
+            <div class="actions">
+              <button type="button" class="btn-sm" data-a="done">${x.settled ? "Reopen" : "Mark Settled"}</button>
+              ${!x.settled ? '<button type="button" class="btn-sm" data-a="rem">Copy Reminder</button>' : ""}
+              <button type="button" class="btn-sm" data-a="edit">Edit</button>
+              <button type="button" class="btn-sm" data-a="del">Delete</button>
+            </div>
+          </div>`).join("") : '<div class="card sub" style="text-align:center">No entries yet.</div>';
+      };
+      $("type").addEventListener("change", toggleType);
+      $("f").addEventListener("submit", e => {
+        e.preventDefault(); if (busy) return;
+        const name = $("name").value.trim(), dir = $("dir").value, type = $("type").value, amt = parseFloat($("amt").value), note = $("note").value.trim(), due = $("due").value, err = $("err");
+        err.style.display = "none";
+        if (!name) { err.textContent = "Enter person name."; err.style.display = "block"; return; }
+        if (type === "Money" && (isNaN(amt) || amt <= 0)) { err.textContent = "Enter valid amount."; err.style.display = "block"; return; }
+        if (type !== "Money" && !note) { err.textContent = "Enter details."; err.style.display = "block"; return; }
+        busy = true;
+        const eid = $("editId").value;
+        if (eid) { const i = data.findIndex(x => x.id === eid); if (i > -1) data[i] = { ...data[i], name, dir, type, amt: type === "Money" ? amt : 0, note, due }; toast("Updated!"); }
+        else data.unshift({ id: String(Date.now()) + Math.random().toString(36).slice(2,5), name, dir, type, amt: type === "Money" ? amt : 0, note, due, settled: false });
+        save(); $("f").reset(); $("editId").value = ""; toggleType(); render();
+        setTimeout(() => busy = false, 200);
+      });
+      document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
+        b.classList.add("active"); filter = b.dataset.f; render();
+      }));
+      $("q").addEventListener("input", render);
+      $("list").addEventListener("click", e => {
+        const b = b = e.target.closest("button[data-a]"); if (!b) return;
+        const id = b.closest(".entry").dataset.id, x = data.find(k => k.id === id); if (!x) return;
+        const a = b.dataset.a;
+        if (a === "done") { x.settled = !x.settled; save(); render(); toast(x.settled ? "Settled!" : "Reopened"); }
+        else if (a === "rem") {
+          const msg = x.type === "Money" ? `Hi ${x.name}, reminder for ${money(x.amt)}${x.note ? " (" + x.note + ")" : ""}${x.due ? " due " + x.due : ""}.` : `Hi ${x.name}, reminder regarding "${x.note}"${x.due ? " due " + x.due : ""}.`;
+          navigator.clipboard?.writeText(msg).catch(() => {}); toast("Reminder copied!");
+        } else if (a === "edit") {
+          $("editId").value = x.id; $("name").value = x.name; $("dir").value = x.dir; $("type").value = x.type; toggleType();
+          $("amt").value = x.amt || ""; $("note").value = x.note || ""; $("due").value = x.due || ""; window.scrollTo({ top: 0, behavior: "smooth" });
+        } else if (a === "del" && confirm("Delete entry?")) { data = data.filter(k => k.id !== id); save(); render(); toast("Deleted"); }
+      });
+      $("clearBtn").addEventListener("click", () => { if (data.length && confirm("Clear all?")) { data = []; save(); render(); toast("Cleared"); } });
+      data = load(); toggleType(); render();
+    })();
+  </script>
+</body>
+</html>
